@@ -99,7 +99,7 @@ public partial class MainWindow : Window
 
         _refreshTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(300)
+            Interval = TimeSpan.FromMilliseconds(500)
         };
 
         _refreshTimer.Tick += RefreshTimer_Tick;
@@ -126,7 +126,6 @@ public partial class MainWindow : Window
 
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
 
-        // Windowsに非アクティブウィンドウとして登録
         IntPtr exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
 
         SetWindowLongPtr(
@@ -134,7 +133,6 @@ public partial class MainWindow : Window
             GWL_EXSTYLE,
             new IntPtr(exStyle.ToInt64() | WS_EX_NOACTIVATE));
 
-        // ウィンドウの表示順を監視
         var source = (HwndSource)PresentationSource.FromVisual(this)!;
         source.AddHook(WindowHook);
     }
@@ -146,6 +144,12 @@ public partial class MainWindow : Window
         if (_options.Bottom)
         {
             MoveToBottom();
+        }
+
+        if (_options.FilePath is not null)
+        {
+            ContentTextBox.UpdateLayout();
+            ContentTextBox.ScrollToEnd();
         }
     }
 
@@ -161,14 +165,12 @@ public partial class MainWindow : Window
             return IntPtr.Zero;
         }
 
-        // クリックされてもアクティブ化しない
         if (msg == WM_MOUSEACTIVATE)
         {
             handled = true;
             return MA_NOACTIVATE;
         }
 
-        // 表示順が変更されようとしたら最背面を指定
         if (msg == WM_WINDOWPOSCHANGING)
         {
             var position = Marshal.PtrToStructure<WINDOWPOS>(lParam);
@@ -227,6 +229,9 @@ public partial class MainWindow : Window
 
             ContentTextBox.Text = _fileWatcher.ReadCurrentTail();
             ContentTextBox.ScrollToEnd();
+
+            // 変更通知とは別に、定期的な確認を開始
+            _refreshTimer.Start();
         }
         catch (Exception ex) when (
             ex is IOException ||
@@ -244,6 +249,7 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(new Action(() =>
         {
+            // ファイル変更通知が来た場合は早めに再確認
             _refreshTimer.Stop();
             _refreshTimer.Start();
         }));
@@ -253,8 +259,6 @@ public partial class MainWindow : Window
         object? sender,
         EventArgs e)
     {
-        _refreshTimer.Stop();
-
         if (_fileWatcher is null)
         {
             return;
@@ -262,14 +266,20 @@ public partial class MainWindow : Window
 
         try
         {
+            string newContent = _fileWatcher.ReadCurrentTail();
+
+            // 内容が同じなら画面を更新しない
+            if (newContent == ContentTextBox.Text)
+            {
+                return;
+            }
+
             bool wasAtBottom =
                 ContentTextBox.GetLastVisibleLineIndex()
                 >= ContentTextBox.LineCount - 1;
 
             int firstVisibleLine =
                 ContentTextBox.GetFirstVisibleLineIndex();
-
-            string newContent = _fileWatcher.ReadCurrentTail();
 
             ContentTextBox.Text = newContent;
 
@@ -285,11 +295,11 @@ public partial class MainWindow : Window
         }
         catch (IOException)
         {
-            _refreshTimer.Start();
+            // 次回の定期確認で再試行
         }
         catch (UnauthorizedAccessException)
         {
-            _refreshTimer.Start();
+            // 次回の定期確認で再試行
         }
     }
 
