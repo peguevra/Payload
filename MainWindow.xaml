@@ -15,6 +15,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         Topmost="True"
+        ShowActivated="False"
         ShowInTaskbar="True">
 
     <Border x:Name="WindowBorder"

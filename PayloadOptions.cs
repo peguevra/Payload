@@ -15,7 +15,10 @@ public sealed class PayloadOptions
     public double FontSize { get; private set; } = 14;
 
     public string Title { get; private set; } = "Payload";
+    public string EncodingName { get; private set; } = "utf8";
+
     public bool Topmost { get; private set; } = true;
+    public bool Bottom { get; private set; }
 
     public static PayloadOptions Parse(string[] args)
     {
@@ -61,6 +64,19 @@ public sealed class PayloadOptions
                         "--no-topmost に値は指定できません。");
                 }
 
+                options.Topmost = false;
+                continue;
+            }
+
+            if (name == "--bottom")
+            {
+                if (inlineValue is not null)
+                {
+                    throw new ArgumentException(
+                        "--bottom に値は指定できません。");
+                }
+
+                options.Bottom = true;
                 options.Topmost = false;
                 continue;
             }
@@ -119,6 +135,23 @@ public sealed class PayloadOptions
                     options.Title = value;
                     break;
 
+                case "--encoding":
+                    if (value.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.EncodingName = "utf8";
+                    }
+                    else if (value.Equals("sjis", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.EncodingName = "sjis";
+                    }
+                    else
+                    {
+                        throw new ArgumentException(
+                            "--encoding は utf8 または sjis を指定してください。");
+                    }
+
+                    break;
+
                 default:
                     throw new ArgumentException(
                         $"不明なオプションです: {name}\n\n{GetHelpText()}");
@@ -166,7 +199,10 @@ public sealed class PayloadOptions
           --height 数値      ウィンドウ高さ (初期値: 365)
           --font-size 数値   文字サイズ (初期値: 14)
           --title 文字列     ウィンドウ名
+          --encoding utf8    UTF-8 (初期値)
+          --encoding sjis    Shift-JIS
           --no-topmost       最前面表示を解除
+          --bottom           最背面表示
           --help             ヘルプ表示
 
         数値は小数も指定できます。

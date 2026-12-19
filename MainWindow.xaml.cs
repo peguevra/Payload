@@ -1,15 +1,93 @@
 ﻿
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Payload;
 
 public partial class MainWindow : Window
 {
     private readonly PayloadOptions _options;
+    private TextFileWatcher? _fileWatcher;
+    private readonly DispatcherTimer _refreshTimer;
+
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int WM_WINDOWPOSCHANGING = 0x0046;
+
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+
+    private static readonly IntPtr HWND_BOTTOM = new(1);
+    private static readonly IntPtr MA_NOACTIVATE = new(3);
+
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPOS
+    {
+        public IntPtr hwnd;
+        public IntPtr hwndInsertAfter;
+        public int x;
+        public int y;
+        public int cx;
+        public int cy;
+        public uint flags;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(
+        IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(
+        IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr64(
+        IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong32(
+        IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int X,
+        int Y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    private static IntPtr GetWindowLongPtr(
+        IntPtr hWnd, int index)
+    {
+        return IntPtr.Size == 8
+            ? GetWindowLongPtr64(hWnd, index)
+            : new IntPtr(GetWindowLong32(hWnd, index));
+    }
+
+    private static void SetWindowLongPtr(
+        IntPtr hWnd, int index, IntPtr value)
+    {
+        if (IntPtr.Size == 8)
+        {
+            SetWindowLongPtr64(hWnd, index, value);
+        }
+        else
+        {
+            SetWindowLong32(hWnd, index, value.ToInt32());
+        }
+    }
 
     public MainWindow(PayloadOptions options)
     {
@@ -17,7 +95,103 @@ public partial class MainWindow : Window
 
         _options = options;
 
+        ShowActivated = false;
+
+        _refreshTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(300)
+        };
+
+        _refreshTimer.Tick += RefreshTimer_Tick;
+
         ApplyOptions();
+
+        if (_options.FilePath is not null)
+        {
+            StartWatching(_options.FilePath);
+        }
+
+        Loaded += MainWindow_Loaded;
+        Closed += MainWindow_Closed;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        if (!_options.Bottom)
+        {
+            return;
+        }
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+
+        // Windowsに非アクティブウィンドウとして登録
+        IntPtr exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+
+        SetWindowLongPtr(
+            hwnd,
+            GWL_EXSTYLE,
+            new IntPtr(exStyle.ToInt64() | WS_EX_NOACTIVATE));
+
+        // ウィンドウの表示順を監視
+        var source = (HwndSource)PresentationSource.FromVisual(this)!;
+        source.AddHook(WindowHook);
+    }
+
+    private void MainWindow_Loaded(
+        object sender,
+        RoutedEventArgs e)
+    {
+        if (_options.Bottom)
+        {
+            MoveToBottom();
+        }
+    }
+
+    private IntPtr WindowHook(
+        IntPtr hwnd,
+        int msg,
+        IntPtr wParam,
+        IntPtr lParam,
+        ref bool handled)
+    {
+        if (!_options.Bottom)
+        {
+            return IntPtr.Zero;
+        }
+
+        // クリックされてもアクティブ化しない
+        if (msg == WM_MOUSEACTIVATE)
+        {
+            handled = true;
+            return MA_NOACTIVATE;
+        }
+
+        // 表示順が変更されようとしたら最背面を指定
+        if (msg == WM_WINDOWPOSCHANGING)
+        {
+            var position = Marshal.PtrToStructure<WINDOWPOS>(lParam);
+
+            position.hwndInsertAfter = HWND_BOTTOM;
+            position.flags |= SWP_NOACTIVATE;
+
+            Marshal.StructureToPtr(position, lParam, false);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void MoveToBottom()
+    {
+        SetWindowPos(
+            new WindowInteropHelper(this).Handle,
+            HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     private void ApplyOptions()
@@ -41,7 +215,98 @@ public partial class MainWindow : Window
             Color.FromArgb(alpha, 0, 0, 0));
     }
 
-    // ヘッダーをドラッグして移動
+    private void StartWatching(string filePath)
+    {
+        try
+        {
+            _fileWatcher = new TextFileWatcher(
+                filePath,
+                _options.EncodingName);
+
+            _fileWatcher.Changed += FileWatcher_Changed;
+
+            ContentTextBox.Text = _fileWatcher.ReadCurrentTail();
+            ContentTextBox.ScrollToEnd();
+        }
+        catch (Exception ex) when (
+            ex is IOException ||
+            ex is UnauthorizedAccessException ||
+            ex is ArgumentException)
+        {
+            ContentTextBox.Text =
+                $"ファイルを読み込めませんでした。\n\n{ex.Message}";
+        }
+    }
+
+    private void FileWatcher_Changed(
+        object? sender,
+        EventArgs e)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _refreshTimer.Stop();
+            _refreshTimer.Start();
+        }));
+    }
+
+    private void RefreshTimer_Tick(
+        object? sender,
+        EventArgs e)
+    {
+        _refreshTimer.Stop();
+
+        if (_fileWatcher is null)
+        {
+            return;
+        }
+
+        try
+        {
+            bool wasAtBottom =
+                ContentTextBox.GetLastVisibleLineIndex()
+                >= ContentTextBox.LineCount - 1;
+
+            int firstVisibleLine =
+                ContentTextBox.GetFirstVisibleLineIndex();
+
+            string newContent = _fileWatcher.ReadCurrentTail();
+
+            ContentTextBox.Text = newContent;
+
+            if (wasAtBottom)
+            {
+                ContentTextBox.ScrollToEnd();
+            }
+            else
+            {
+                ContentTextBox.ScrollToLine(
+                    Math.Max(0, firstVisibleLine));
+            }
+        }
+        catch (IOException)
+        {
+            _refreshTimer.Start();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _refreshTimer.Start();
+        }
+    }
+
+    private void MainWindow_Closed(
+        object? sender,
+        EventArgs e)
+    {
+        _refreshTimer.Stop();
+
+        if (_fileWatcher is not null)
+        {
+            _fileWatcher.Changed -= FileWatcher_Changed;
+            _fileWatcher.Dispose();
+            _fileWatcher = null;
+        }
+    }
+
     private void Header_MouseLeftButtonDown(
         object sender,
         MouseButtonEventArgs e)
@@ -52,7 +317,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // 右下のハンドルでサイズ変更
     private void ResizeThumb_DragDelta(
         object sender,
         DragDeltaEventArgs e)
