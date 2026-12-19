@@ -8,8 +8,8 @@ public sealed class PayloadOptions
     public string? FilePath { get; private set; }
 
     public double Opacity { get; private set; } = 69;
-    public double X { get; private set; } = 18;
-    public double Y { get; private set; } = 673;
+    public double X { get; private set; } = 25;
+    public double Y { get; private set; } = 680;
     public double Width { get; private set; } = 1416;
     public double Height { get; private set; } = 365;
     public double FontSize { get; private set; } = 14;
