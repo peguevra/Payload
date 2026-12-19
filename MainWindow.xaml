@@ -5,28 +5,68 @@
         Title="Payload"
         Width="1416"
         Height="365"
+        MinWidth="400"
+        MinHeight="150"
         Left="18"
         Top="673"
+        WindowStartupLocation="Manual"
         WindowStyle="None"
+        ResizeMode="NoResize"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="CanResize"
         Topmost="True"
         ShowInTaskbar="True">
 
-    <Border Background="#AF000000"
-            CornerRadius="0"
-            BorderThickness="0">
+    <Border x:Name="WindowBorder"
+            Background="#AF000000">
 
-        <Grid MouseLeftButtonDown="Window_MouseLeftButtonDown">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-            <TextBlock Text="Payload"
-                       Foreground="White"
-                       FontSize="18"
-                       Margin="16"
-                       VerticalAlignment="Top"
-                       HorizontalAlignment="Left"/>
+            <!-- ヘッダー -->
+            <Grid Grid.Row="0"
+                  Background="#18000000"
+                  MouseLeftButtonDown="Header_MouseLeftButtonDown">
 
+                <TextBlock Text="Payload"
+                           Foreground="White"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0"/>
+            </Grid>
+
+            <!-- 表示領域 -->
+            <TextBox x:Name="ContentTextBox"
+                     Grid.Row="1"
+                     Text="ここにファイルの内容が表示されます。"
+                     Foreground="White"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     FontFamily="Consolas"
+                     FontSize="14"
+                     Padding="12,8"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     AcceptsTab="True"
+                     TextWrapping="NoWrap"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"/>
+
+            <!-- サイズ変更 -->
+            <Thumb Grid.Row="1"
+                   Width="14"
+                   Height="14"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Margin="0,0,2,2"
+                   Background="#80FFFFFF"
+                   BorderBrush="White"
+                   BorderThickness="1"
+                   Cursor="SizeNWSE"
+                   DragDelta="ResizeThumb_DragDelta"/>
         </Grid>
     </Border>
 </Window>
