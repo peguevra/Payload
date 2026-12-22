@@ -12,7 +12,7 @@ public sealed class PayloadOptions
     public double Y { get; private set; } = 680;
     public double Width { get; private set; } = 1416;
     public double Height { get; private set; } = 365;
-    public double FontSize { get; private set; } = 14;
+    public double FontSize { get; private set; } = 16;
 
     public string Title { get; private set; } = "Payload";
     public string EncodingName { get; private set; } = "utf8";
